@@ -107,6 +107,7 @@ export const ambilSoalSesi = (id) => baca(`/sesi/${id}/soal`, dummy.detailKuis(1
 export const ambilPetakSesi = (id) => baca(`/sesi/${id}/petak`, dummy.petak);
 export const buatSesi = (data) => kirim('POST', '/sesi', data);
 export const ubahSesi = (id, data) => kirim('PUT', `/sesi/${id}`, data);
+export const ubahTampilSesi = (id, data) => kirim('PUT', `/sesi/${id}/tampil`, data);
 export const duplikatSesi = (id) => kirim('POST', `/sesi/${id}/duplikat`);
 export const hapusSesi = (id) => kirim('DELETE', `/sesi/${id}`);
 

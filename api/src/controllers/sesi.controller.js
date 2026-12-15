@@ -7,6 +7,7 @@ import { pastikanMilik } from '../utils/milik.js';
 import { GalatHttp } from '../utils/GalatHttp.js';
 import { ambilId, teks, tanggalWaktu } from '../utils/validasi.js';
 import { buatKodeRoom } from '../utils/kode.js';
+import { aturTampil, resetTampil } from '../utils/sesiLive.js';
 
 const STATUS = ['draf', 'terjadwal', 'berlangsung', 'selesai'];
 const TEMPLATE = ['speed_clash', 'rebut_sawah'];
@@ -127,6 +128,10 @@ export async function ubah(req, res) {
     catatSelesai: nilai.status === 'selesai' && lama.status !== 'selesai',
   });
 
+  if (nilai.status === 'berlangsung' && lama.status !== 'berlangsung') {
+    resetTampil(id);
+  }
+
   const petakSudahAda = (await Sesi.ambilPetak(id)).length > 0;
   if (nilai.template === 'rebut_sawah' && !petakSudahAda) await Sesi.buatPetak(id);
 
@@ -161,4 +166,15 @@ export async function hapus(req, res) {
   }
   await Sesi.hapus(id, req.guru.id);
   return ok(res, null, 'Sesi dihapus');
+}
+
+export async function ubahTampil(req, res) {
+  const id = ambilId(req.params.id, 'ID sesi');
+  const sesi = pastikanMilik(await Sesi.cariById(id), req.guru.id, 'Sesi');
+  const indeks = req.body.indeks === undefined ? undefined : Number(req.body.indeks);
+  if (indeks !== undefined && (!Number.isInteger(indeks) || indeks < 0 || indeks >= sesi.jumlahSoal)) {
+    return gagal(res, 'Indeks soal tidak valid', 400);
+  }
+  const state = aturTampil(id, { indeks, tampilJawaban: req.body.tampilJawaban });
+  return ok(res, state);
 }
