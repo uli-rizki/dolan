@@ -4,7 +4,7 @@ import LencanaStatus from '../ui/LencanaStatus.jsx';
 import PesanError from '../ui/PesanError.jsx';
 
 // Bagian atas halaman arena: nama sesi, kode room, dan tombol mulai/selesai.
-export default function KepalaArena({ sesi, onUbahStatus }) {
+export default function KepalaArena({ sesi, peserta = [], onUbahStatus }) {
   const navigate = useNavigate();
   const [error, setError] = useState('');
 
@@ -24,7 +24,7 @@ export default function KepalaArena({ sesi, onUbahStatus }) {
         <div>
           <div className="baris"><LencanaStatus status={sesi.status} /><span className="redup">{sesi.kelasNama}</span></div>
           <h1 style={{ fontSize: '1.8rem', marginTop: 6 }}>{sesi.nama}</h1>
-          <div className="redup">{sesi.kuisJudul}</div>
+          <div className="redup">{sesi.kuisJudul} · {peserta.length} peserta bergabung</div>
         </div>
         <span className="spasi" />
         <div style={{ textAlign: 'right' }}>

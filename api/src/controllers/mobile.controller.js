@@ -5,6 +5,7 @@ import { ok, gagal } from '../utils/respon.js';
 import { GalatHttp } from '../utils/GalatHttp.js';
 import { ambilId, teks } from '../utils/validasi.js';
 import { hitungPoin } from '../utils/poin.js';
+import { ambilTampil } from '../utils/sesiLive.js';
 
 const TINGKAT_YAKIN = ['ragu', 'cukup', 'yakin'];
 const PERIODE_HARI = { minggu: 7, bulan: 30 };
@@ -89,6 +90,132 @@ export async function gabungSesi(req, res) {
   const peserta = await Mobile.gabungSesi(sesi.id, siswa.id, siswa.tim);
   const { kelasId, ...dataSesi } = sesi;
   return ok(res, { sesi: dataSesi, peserta }, 'Berhasil bergabung ke sesi');
+}
+
+export async function statusSesi(req, res) {
+  const siswa = await siswaLogin(req);
+  const sesiId = ambilId(req.params.id, 'ID sesi');
+  const sesi = await Mobile.cariSesiById(sesiId);
+  if (!sesi) return gagal(res, 'Sesi tidak ditemukan', 404);
+  if (sesi.kelasId !== siswa.kelasId) return gagal(res, 'Sesi ini bukan untuk kelas Anda', 403);
+
+  await Mobile.gabungSesi(sesi.id, siswa.id, siswa.tim);
+  const [daftarSoal, peserta, ringkasanSaya] = await Promise.all([
+    Soal.daftarUntukSiswa(sesi.kuisId, sesi.jumlahSoal),
+    Mobile.daftarPesertaSesi(sesi.id),
+    Mobile.ringkasanJawabanSiswaDiSesi(sesi.id, siswa.id),
+  ]);
+
+  const tampil = ambilTampil(sesi.id);
+  const idx = daftarSoal.length > 0 ? Math.min(tampil.indeks, daftarSoal.length - 1) : 0;
+  const soalSekarang = sesi.status === 'berlangsung' && daftarSoal.length > 0 ? daftarSoal[idx] : null;
+  const jawabanSaya = soalSekarang
+    ? await Mobile.jawabanSiswaDiSesi(sesi.id, siswa.id, soalSekarang.id)
+    : null;
+
+  let reveal = null;
+  if (sesi.status === 'berlangsung' && tampil.tampilJawaban && soalSekarang) {
+    const [soalLengkap, distribusi] = await Promise.all([
+      Mobile.soalUntukDiperiksa(soalSekarang.id, sesi.kuisId),
+      Mobile.distribusiJawabanSesi(sesi.id, soalSekarang.id),
+    ]);
+    if (soalLengkap) {
+      const kunci = soalLengkap.opsi.filter((o) => o.kunci);
+      const poinSayaSoal = jawabanSaya
+        ? hitungPoin(jawabanSaya.benar, jawabanSaya.waktuMs, soalLengkap.durasiDetik)
+        : 0;
+      reveal = {
+        soalId: soalSekarang.id,
+        kunciHuruf: soalLengkap.tipe === 'isian' ? null : kunci[0]?.huruf ?? null,
+        kunciTeks: kunci.map((o) => o.teks).join(' / '),
+        pembahasan: soalLengkap.pembahasan,
+        distribusi,
+        benar: jawabanSaya ? jawabanSaya.benar : false,
+        poin: poinSayaSoal,
+        pilihanSaya: jawabanSaya?.huruf ?? jawabanSaya?.isian ?? null,
+      };
+    }
+  }
+
+  const { kelasId, kuisId, ...dataSesi } = sesi;
+  return ok(res, {
+    sesi: dataSesi,
+    indeks: idx,
+    total: daftarSoal.length,
+    tampilJawaban: tampil.tampilJawaban,
+    mulaiSoalAt: tampil.mulaiSoalAt,
+    serverNow: Date.now(),
+    soal: soalSekarang,
+    sudahDijawab: Boolean(jawabanSaya),
+    reveal,
+    peserta,
+    ringkasanSaya,
+  });
+}
+
+export async function jawabSesi(req, res) {
+  const siswa = await siswaLogin(req);
+  const sesiId = ambilId(req.params.id, 'ID sesi');
+  const sesi = await Mobile.cariSesiById(sesiId);
+  if (!sesi) return gagal(res, 'Sesi tidak ditemukan', 404);
+  if (sesi.kelasId !== siswa.kelasId) return gagal(res, 'Sesi ini bukan untuk kelas Anda', 403);
+  if (sesi.status !== 'berlangsung') return gagal(res, 'Sesi belum dimulai atau sudah selesai', 409);
+
+  await Mobile.gabungSesi(sesi.id, siswa.id, siswa.tim);
+
+  const soalId = ambilId(req.body.soalId, 'ID soal');
+  const daftarSoal = await Soal.daftarUntukSiswa(sesi.kuisId, sesi.jumlahSoal);
+  if (!daftarSoal.some((s) => s.id === soalId)) {
+    return gagal(res, 'Soal tidak termasuk dalam sesi ini', 400);
+  }
+  const sudah = await Mobile.jawabanSiswaDiSesi(sesi.id, siswa.id, soalId);
+  if (sudah) return gagal(res, 'Soal ini sudah dijawab', 409);
+
+  const soal = await Mobile.soalUntukDiperiksa(soalId, sesi.kuisId);
+  if (!soal) return gagal(res, 'Soal tidak ditemukan', 404);
+
+  const yakin = req.body.yakin ?? null;
+  if (yakin !== null && !TINGKAT_YAKIN.includes(yakin)) {
+    return gagal(res, 'Tingkat keyakinan harus ragu, cukup, atau yakin', 400);
+  }
+  const waktuMs = req.body.waktuMs === undefined ? null : Number(req.body.waktuMs);
+  if (waktuMs !== null && (!Number.isInteger(waktuMs) || waktuMs < 0)) {
+    return gagal(res, 'waktuMs harus bilangan bulat tidak negatif', 400);
+  }
+
+  let benar;
+  let opsiId = null;
+  let isian = null;
+  if (soal.tipe === 'isian') {
+    isian = teks(req.body.isian);
+    if (!isian) return gagal(res, 'Jawaban isian wajib diisi', 400);
+    benar = soal.opsi.some((o) => bandingkanIsian(o.teks, isian));
+  } else {
+    const hurufReq = req.body.huruf ? String(req.body.huruf).trim().toUpperCase() : null;
+    const dipilih = req.body.opsiId
+      ? soal.opsi.find((o) => o.id === Number(req.body.opsiId))
+      : hurufReq
+        ? soal.opsi.find((o) => o.huruf === hurufReq)
+        : null;
+    if (!dipilih) return gagal(res, 'Opsi tidak termasuk dalam soal ini', 400);
+    opsiId = dipilih.id;
+    benar = dipilih.kunci;
+  }
+
+  const poin = hitungPoin(benar, waktuMs, soal.durasiDetik);
+  await Mobile.simpanJawabanSesi({
+    siswaId: siswa.id,
+    soalId,
+    opsiId,
+    sesiId: sesi.id,
+    isian,
+    benar,
+    waktuMs,
+    yakin,
+    poin,
+  });
+
+  return ok(res, { diterima: true, poinSementara: poin }, 'Jawaban diterima');
 }
 
 export async function daftarLatihan(req, res) {

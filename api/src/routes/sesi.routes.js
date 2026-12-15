@@ -11,6 +11,7 @@ router.post('/', tangkap(sesi.buat));
 router.get('/:id', tangkap(sesi.detail));
 router.get('/:id/soal', tangkap(sesi.soal));
 router.get('/:id/petak', tangkap(sesi.petak));
+router.put('/:id/tampil', tangkap(sesi.ubahTampil));
 router.put('/:id', tangkap(sesi.ubah));
 router.post('/:id/duplikat', tangkap(sesi.duplikat));
 router.delete('/:id', tangkap(sesi.hapus));

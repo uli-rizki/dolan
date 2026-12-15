@@ -2,10 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import Hitungmundur from './Hitungmundur.jsx';
 
 // Menampilkan soal sesi satu per satu di smartboard dengan navigasi manual.
-export default function PanelSoal({ soal }) {
+export default function PanelSoal({ soal, onPerubahanTampil }) {
   const [indeks, setIndeks] = useState(0);
   const [tampilJawaban, setTampilJawaban] = useState(false);
   const sekarang = soal[indeks];
+
+  useEffect(() => {
+    if (onPerubahanTampil) onPerubahanTampil(indeks, tampilJawaban);
+  }, [indeks, tampilJawaban, onPerubahanTampil]);
 
   const pindah = useCallback((arah) => {
     setIndeks((i) => Math.min(Math.max(i + arah, 0), soal.length - 1));
